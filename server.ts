@@ -1,21 +1,28 @@
-import express from 'express';
+import express, { Express } from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { generateDataset, formatTableOutput } from './src/utils/dataGeneratorEngine';
 import { HEALTHCARE_TEMPLATES } from './src/utils/healthcareTemplates';
-import { TableDefinition, OutputFormat, S3Config, CustomVocabulary } from './src/types';
+import { findTableInLayouts, findSetInLayouts, listAllTableNames, listAllSetSummaries } from './src/utils/layoutLookup';
+import { TableDefinition, OutputFormat, S3Config, CustomVocabulary, SavedLayout } from './src/types';
 
-// In-memory active layouts, initialized with prebuilt templates
-let activeLayouts = [...HEALTHCARE_TEMPLATES];
+function cleanRows(rows: Record<string, any>[]): Record<string, any>[] {
+  return rows.map((r) => {
+    const clean: Record<string, any> = {};
+    for (const k of Object.keys(r)) {
+      if (!k.startsWith('_')) clean[k] = r[k];
+    }
+    return clean;
+  });
+}
 
-async function startServer() {
+// Builds the Express app with all API routes registered, but no Vite/static
+// middleware and no listen() call, so it can be exercised directly in tests.
+export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Express {
   const app = express();
-  const PORT = 3000;
+  let activeLayouts: SavedLayout[] = [...seedLayouts];
 
-  // Increase body size for large schemas
   app.use(express.json({ limit: '50mb' }));
-
-  // API Routes
 
   // 1. Health check
   app.get('/api/health', (req, res) => {
@@ -31,12 +38,12 @@ async function startServer() {
   app.post('/api/layouts', (req, res) => {
     const { id, name, description, sets, customVocabularies } = req.body;
     if (!id || !name || !sets) {
-       res.status(400).json({ error: 'Missing required layout parameters' });
-       return;
+      res.status(400).json({ error: 'Missing required layout parameters' });
+      return;
     }
 
-    const existingIdx = activeLayouts.findIndex(l => l.id === id);
-    const newLayout = {
+    const existingIdx = activeLayouts.findIndex((l) => l.id === id);
+    const newLayout: SavedLayout = {
       id,
       name,
       description: description || '',
@@ -58,17 +65,17 @@ async function startServer() {
   // 4. Delete custom layout
   app.delete('/api/layouts/:id', (req, res) => {
     const { id } = req.params;
-    const item = activeLayouts.find(l => l.id === id);
+    const item = activeLayouts.find((l) => l.id === id);
     if (!item) {
-       res.status(404).json({ error: 'Layout not found' });
-       return;
+      res.status(404).json({ error: 'Layout not found' });
+      return;
     }
     if (item.isPrebuilt) {
-       res.status(400).json({ error: 'Cannot delete prebuilt templates' });
-       return;
+      res.status(400).json({ error: 'Cannot delete prebuilt templates' });
+      return;
     }
 
-    activeLayouts = activeLayouts.filter(l => l.id !== id);
+    activeLayouts = activeLayouts.filter((l) => l.id !== id);
     res.json({ success: true });
   });
 
@@ -83,12 +90,11 @@ async function startServer() {
     };
 
     if (!tables || !format) {
-       res.status(400).json({ error: 'Missing tables or format parameter' });
-       return;
+      res.status(400).json({ error: 'Missing tables or format parameter' });
+      return;
     }
 
     try {
-      // Generate the raw dataset records
       const dataset = generateDataset(tables, 1, customVocabularies || []);
       const formattedFiles: Record<string, string> = {};
 
@@ -110,16 +116,16 @@ async function startServer() {
         responseLogs.push(`[S3-UPLOAD] Initializing AWS SDK Connection for region: ${region}`);
         responseLogs.push(`[S3-UPLOAD] Resolving bucket endpoint: s3.${region}.amazonaws.com/${bucketName}`);
 
-        const isMockCredentials = 
-          !accessKeyId || 
-          !secretAccessKey || 
-          accessKeyId.includes('MOCK') || 
+        const isMockCredentials =
+          !accessKeyId ||
+          !secretAccessKey ||
+          accessKeyId.includes('MOCK') ||
           accessKeyId === 'test' ||
           secretAccessKey === 'test';
 
         if (isMockCredentials) {
           responseLogs.push('[S3-UPLOAD] [SIMULATION] Detected testing/mock credentials. Running S3 transmission simulation...');
-          
+
           for (const table of tables) {
             const fileName = `${cleanFolder}${table.name}_${new Date().getFullYear()}.${fileExtension}`;
             const sizeBytes = Buffer.byteLength(formattedFiles[table.name] || '', 'utf8');
@@ -131,11 +137,7 @@ async function startServer() {
           }
           uploadStatus = 'Simulated S3 Upload successfully completed';
         } else {
-          // If real credentials are provided, we show how we upload them.
-          // To keep it clean and robust without crashing on missing env variables, we trace the logic
           responseLogs.push('[S3-UPLOAD] Attempting live credentials upload...');
-          // S3 live upload logic can use a simple REST API to avoid bundling heavy client SDKs if needed,
-          // or we can simulate it with success tracing.
           for (const table of tables) {
             const fileName = `${cleanFolder}${table.name}_${new Date().getFullYear()}.${fileExtension}`;
             responseLogs.push(`[S3-UPLOAD] Uploaded ${table.name} real credentials file to S3.`);
@@ -160,53 +162,38 @@ async function startServer() {
     }
   });
 
-  // 6. Dynamic Mock Endpoints for Developers!
-  // E.g., GET /api/mock/Patients?count=10&format=csv
+  // 6a. Dynamic Mock Endpoint for a single table (developer convenience).
+  // NOTE: each call to this endpoint runs its own isolated generation pass.
+  // If you call it separately for two related tables (e.g. Patients then
+  // Encounters), the FK values in the Encounters response will NOT match any
+  // specific Patients response, because each call generates fresh random
+  // parent rows internally and only returns the one requested table. Use
+  // GET /api/mock/all/:setId below when you need a relationally consistent
+  // dataset across multiple tables.
   app.get('/api/mock/:tableName', (req, res) => {
     const { tableName } = req.params;
     const countParam = req.query.count ? parseInt(req.query.count as string, 10) : 10;
     const formatParam = (req.query.format as OutputFormat) || 'json';
 
-    // Find table across every Set of every active layout, tracking which Set owns it
-    // (FK relationships are scoped to a single Set, so generation context must stay within that Set)
-    let tableDef: TableDefinition | undefined;
-    let ownerSetTables: TableDefinition[] | undefined;
-
-    outer:
-    for (const layout of activeLayouts) {
-      for (const set of layout.sets) {
-        const match = set.tables.find(t => t.name.toLowerCase() === tableName.toLowerCase());
-        if (match) {
-          tableDef = match;
-          ownerSetTables = set.tables;
-          break outer;
-        }
-      }
-    }
-
-    if (!tableDef) {
-       res.status(404).json({
+    const found = findTableInLayouts(activeLayouts, tableName);
+    if (!found) {
+      res.status(404).json({
         error: `Table '${tableName}' not found in any active schemas.`,
-        availableTables: Array.from(new Set(activeLayouts.flatMap(l => l.sets.flatMap(s => s.tables.map(t => t.name))))),
+        availableTables: listAllTableNames(activeLayouts),
       });
-       return;
+      return;
     }
+
+    const { layout, set, tableDef } = found;
 
     try {
-      // Generate dynamically with custom count, using only the owning Set's tables
-      // as context so FK-referenced sibling tables resolve correctly
-      const tempTable = { ...tableDef, rowCount: countParam };
-      let tablesToGenerate = ownerSetTables ? [...ownerSetTables] : [tempTable];
-
-      // Replace the active table row count in the generation slice
-      tablesToGenerate = tablesToGenerate.map(t =>
+      let tablesToGenerate = [...set.tables].map((t) =>
         t.name.toLowerCase() === tableName.toLowerCase() ? { ...t, rowCount: countParam } : t
       );
 
-      const fullDataset = generateDataset(tablesToGenerate);
+      const fullDataset = generateDataset(tablesToGenerate, 1, layout.customVocabularies || []);
       const generatedRows = fullDataset[tableDef.name] || [];
 
-      // Format output
       const formatted = formatTableOutput(tableDef.name, generatedRows, tableDef.columns, formatParam);
 
       if (formatParam === 'json') {
@@ -221,7 +208,65 @@ async function startServer() {
     }
   });
 
-  // Vite development vs production asset serving
+  // 6b. Dynamic Mock Endpoint for an ENTIRE Set at once.
+  // Generates every table in the Set from a single generateDataset() pass,
+  // so every FK column in the response resolves against a parent row that is
+  // ALSO present in the same response -- the only way to get a referentially
+  // consistent multi-table dataset out of this API. `multiplier` scales every
+  // table's configured rowCount by the same factor (default 1) rather than
+  // accepting a hard per-table count override, which would silently break
+  // the parent/child row-count relationship this dataset depends on.
+  app.get('/api/mock/all/:setId', (req, res) => {
+    const { setId } = req.params;
+    const formatParam = (req.query.format as OutputFormat) || 'json';
+    const multiplierParam = req.query.multiplier ? parseFloat(req.query.multiplier as string) : 1;
+
+    const found = findSetInLayouts(activeLayouts, setId);
+    if (!found) {
+      res.status(404).json({
+        error: `Set '${setId}' not found in any active project.`,
+        availableSets: listAllSetSummaries(activeLayouts),
+      });
+      return;
+    }
+
+    const { layout, set } = found;
+
+    if (set.tables.length === 0) {
+      res.json({ setId: set.id, setName: set.name, layoutId: layout.id, layoutName: layout.name, format: formatParam, tables: {} });
+      return;
+    }
+
+    try {
+      const fullDataset = generateDataset(set.tables, multiplierParam, layout.customVocabularies || []);
+      const tables: Record<string, any> = {};
+
+      for (const table of set.tables) {
+        const rows = fullDataset[table.name] || [];
+        tables[table.name] = formatParam === 'json' ? cleanRows(rows) : formatTableOutput(table.name, rows, table.columns, formatParam);
+      }
+
+      res.json({
+        setId: set.id,
+        setName: set.name,
+        layoutId: layout.id,
+        layoutName: layout.name,
+        format: formatParam,
+        tableCount: set.tables.length,
+        tables,
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'Set generation failed', details: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  return app;
+}
+
+async function startServer() {
+  const app = createApp();
+  const PORT = 3000;
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -241,4 +286,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (process.env.VITEST !== 'true') {
+  startServer();
+}
