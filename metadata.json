@@ -1,0 +1,6 @@
+{
+  "name": "TelliGenerator",
+  "description": "Enterprise healthcare fake data generator featuring rich Faker.js fields, custom relational schemas, SQL composite member IDs, S3 integration, and live mock APIs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
