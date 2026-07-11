@@ -470,8 +470,46 @@ export default function SchemaDesigner({
                             </select>
                           </div>
                         )}
+
+                        {col.config.foreignKeyTable && (() => {
+                          const existingGroups = Array.from(
+                            new Set(
+                              table.columns
+                                .filter((c) => c.id !== col.id && c.config.foreignKeyTable === col.config.foreignKeyTable && c.config.relationshipGroup)
+                                .map((c) => c.config.relationshipGroup as string)
+                            )
+                          );
+                          const datalistId = `relgroup-${col.id}`;
+                          return (
+                            <div className="flex flex-col gap-1">
+                              <label className="text-[10px] text-slate-500">Relationship Group (optional)</label>
+                              <input
+                                type="text"
+                                list={datalistId}
+                                value={col.config.relationshipGroup || ''}
+                                onChange={(e) =>
+                                  handleUpdateColumn(col.id, {
+                                    config: { relationshipGroup: e.target.value || undefined },
+                                  })
+                                }
+                                placeholder="e.g. patient-identity"
+                                className="bg-slate-50 text-xs px-2 py-1 rounded border border-slate-200 text-slate-600 font-mono focus:outline-none focus:border-blue-500"
+                              />
+                              <datalist id={datalistId}>
+                                {existingGroups.map((g) => (
+                                  <option value={g} key={g} />
+                                ))}
+                              </datalist>
+                            </div>
+                          );
+                        })()}
+
                         <p className="text-[10px] text-slate-400 leading-snug mt-0.5">
                           Injects randomized primary keys pulled directly from parent records to preserve structural validation.
+                          Give two or more columns referencing the same table the SAME Relationship Group label to lock
+                          them to one consistent parent row per record (e.g. patient_id + patient_last_name both
+                          describing "this patient"). Leave blank for independent relationships to the same table (e.g.
+                          primary_provider_id vs referring_provider_id).
                         </p>
                       </div>
 

@@ -103,6 +103,18 @@ export function generateDataset(
       }
 
       // 2. Process Foreign Keys (Referential Integrity)
+      // Columns EXPLICITLY grouped via config.relationshipGroup (e.g.
+      // patient_id + patient_last_name, both describing "this patient") must
+      // agree on which parent row they came from -- pick that row once per
+      // (parent table, group) per generated row, lazily, and have every FK
+      // column sharing that group reuse the pick instead of rolling
+      // independently. Columns WITHOUT a shared group are independent
+      // relationships (e.g. primary_provider_id vs referring_provider_id,
+      // both -> Providers) and keep their own random pick, unchanged from
+      // before -- grouping is opt-in specifically so two distinct roles
+      // pointing at the same table are never silently forced to match.
+      const pickedParentRowByGroup = new Map<string, Record<string, any>>();
+
       for (const col of table.columns) {
         if (!col.config.foreignKeyTable || !col.config.foreignKeyColumn) {
           continue;
@@ -119,9 +131,14 @@ export function generateDataset(
 
         const parentTableData = dataset[col.config.foreignKeyTable];
         if (parentTableData && parentTableData.length > 0) {
-          // Grab a random record from parent table and copy foreign key column value
-          const randomParentRow = parentTableData[Math.floor(Math.random() * parentTableData.length)];
-          const parentVal = randomParentRow[col.config.foreignKeyColumn];
+          // Ungrouped columns key on their own id so they never share a pick.
+          const cacheKey = `${col.config.foreignKeyTable}::${col.config.relationshipGroup || col.id}`;
+          let pickedRow = pickedParentRowByGroup.get(cacheKey);
+          if (!pickedRow) {
+            pickedRow = parentTableData[Math.floor(Math.random() * parentTableData.length)];
+            pickedParentRowByGroup.set(cacheKey, pickedRow);
+          }
+          const parentVal = pickedRow[col.config.foreignKeyColumn];
           rowData[col.name] = parentVal !== undefined ? parentVal : null;
         } else {
           // Fallback if parent table wasn't generated yet or is empty
