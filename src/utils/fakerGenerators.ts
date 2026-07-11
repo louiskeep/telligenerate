@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import { callFakerCatalogEntry, isFakerCatalogKey } from './fakerCatalog';
 
 export interface GeneratorMetadata {
   key: string;
@@ -311,6 +312,14 @@ export function generateFakerValue(
       return config.constantValue !== undefined ? config.constantValue : 'STATIC';
 
     default:
+      // Not one of the curated healthcare presets above -- fall through to
+      // the full faker.js library surface (e.g. 'commerce.productName',
+      // 'vehicle.manufacturer') for a column wired to it via the "Full
+      // Faker Library" sub-select.
+      if (isFakerCatalogKey(generatorKey)) {
+        const val = callFakerCatalogEntry(generatorKey);
+        return val === null ? '' : val;
+      }
       return '';
   }
 }
