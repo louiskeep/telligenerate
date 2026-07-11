@@ -77,4 +77,5 @@ export interface GenerationOptions {
   s3Upload: boolean;
   s3Config?: S3Config;
   generateCountMultiplier?: number;
+  includeHeader?: boolean; // Only applies to delimited formats (csv, pipe); default true
 }

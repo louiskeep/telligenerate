@@ -12,6 +12,8 @@ interface DataPreviewerProps {
   rowCountMultiplier: number;
   outputFormat: OutputFormat;
   onUpdateFormat: (format: OutputFormat) => void;
+  includeHeader: boolean;
+  onUpdateIncludeHeader: (value: boolean) => void;
   customVocabularies?: CustomVocabulary[];
 }
 
@@ -22,8 +24,11 @@ export default function DataPreviewer({
   rowCountMultiplier,
   outputFormat,
   onUpdateFormat,
+  includeHeader,
+  onUpdateIncludeHeader,
   customVocabularies = [],
 }: DataPreviewerProps) {
+  const isDelimitedFormat = outputFormat === 'csv' || outputFormat === 'pipe';
   const [viewType, setViewType] = useState<'grid' | 'raw' | 'mockApi'>('grid');
   const [previewRows, setPreviewRows] = useState<Record<string, any>[]>([]);
   const [fullData, setFullData] = useState<Record<string, Record<string, any>[]>>({});
@@ -91,7 +96,7 @@ export default function DataPreviewer({
 
       for (const t of allTables) {
         const rows = fullDataset[t.name] || [];
-        const content = formatTableOutput(t.name, rows, t.columns, outputFormat);
+        const content = formatTableOutput(t.name, rows, t.columns, outputFormat, isDelimitedFormat ? includeHeader : true);
         zip.file(`${t.name}_export.${fileExtension}`, content);
       }
 
@@ -114,11 +119,12 @@ export default function DataPreviewer({
   // Get current raw formatted file content for preview tab
   const getRawFileContent = () => {
     if (previewRows.length === 0) return 'No preview records generated.';
-    return formatTableOutput(table.name, previewRows, table.columns, outputFormat);
+    return formatTableOutput(table.name, previewRows, table.columns, outputFormat, isDelimitedFormat ? includeHeader : true);
   };
 
-  const mockApiUrl = `${window.location.origin}/api/mock/${table.name}?count=15&format=${outputFormat}`;
-  const mockApiAllUrl = `${window.location.origin}/api/mock/all/${activeSetId}?format=${outputFormat}`;
+  const includeHeaderQueryParam = isDelimitedFormat && !includeHeader ? '&includeHeader=false' : '';
+  const mockApiUrl = `${window.location.origin}/api/mock/${table.name}?count=15&format=${outputFormat}${includeHeaderQueryParam}`;
+  const mockApiAllUrl = `${window.location.origin}/api/mock/all/${activeSetId}?format=${outputFormat}${includeHeaderQueryParam}`;
 
   const handleCopyMockUrl = () => {
     navigator.clipboard.writeText(mockApiUrl);
@@ -188,6 +194,22 @@ export default function DataPreviewer({
               <option value="sql">SQL Insert Statements</option>
             </select>
           </div>
+
+          <label
+            className={`flex items-center gap-1.5 text-xs font-medium ${
+              isDelimitedFormat ? 'text-slate-600' : 'text-slate-300 cursor-not-allowed'
+            }`}
+            title={isDelimitedFormat ? 'Emit a column-name header row' : 'Only applies to CSV / pipe-separated output'}
+          >
+            <input
+              type="checkbox"
+              checked={includeHeader}
+              disabled={!isDelimitedFormat}
+              onChange={(e) => onUpdateIncludeHeader(e.target.checked)}
+              className="accent-blue-600 h-3.5 w-3.5 rounded border-slate-300 disabled:cursor-not-allowed"
+            />
+            Include Header Row
+          </label>
 
           <button
             onClick={handleRegeneratePreview}
@@ -431,6 +453,15 @@ export default function DataPreviewer({
                         Scales every table's configured row count by the same factor. The all-tables endpoint doesn't
                         accept <code className="font-mono text-slate-600">count</code> -- a hard per-table override would
                         break the parent/child row-count ratio the referential integrity guarantee depends on. Default is 1.
+                      </p>
+
+                      <div className="bg-slate-50 px-3 py-1.5 border-t border-b border-slate-150 flex items-center justify-between font-mono font-medium">
+                        <span className="text-slate-700 font-bold">includeHeader</span>
+                        <span className="text-slate-400">boolean (csv | pipe only)</span>
+                      </div>
+                      <p className="p-3 text-[11px] text-slate-500 bg-white leading-normal">
+                        Set to <code className="font-mono text-slate-600">false</code> to omit the column-name header
+                        row from delimited output. Ignored for json/sql/fixedWidth. Default is true.
                       </p>
                     </div>
                   </div>

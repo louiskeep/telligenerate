@@ -174,13 +174,14 @@ export function generateDataset(
 }
 
 // Convert dataset to CSV
-export function convertToCSV(rows: Record<string, any>[], delimiter = ','): string {
+export function convertToCSV(rows: Record<string, any>[], delimiter = ',', includeHeader = true): string {
   if (!rows || rows.length === 0) return '';
   const headers = Object.keys(rows[0]).filter(k => !k.startsWith('_')); // skip internal hidden metadata keys
 
   const csvRows = [];
-  // add headers
-  csvRows.push(headers.join(delimiter));
+  if (includeHeader) {
+    csvRows.push(headers.join(delimiter));
+  }
 
   // add rows
   for (const row of rows) {
@@ -273,13 +274,14 @@ export function formatTableOutput(
   tableName: string,
   rows: Record<string, any>[],
   columns: ColumnDefinition[],
-  format: OutputFormat
+  format: OutputFormat,
+  includeHeader = true
 ): string {
   switch (format) {
     case 'csv':
-      return convertToCSV(rows, ',');
+      return convertToCSV(rows, ',', includeHeader);
     case 'pipe':
-      return convertToCSV(rows, '|');
+      return convertToCSV(rows, '|', includeHeader);
     case 'json':
       // Filter out internal variables from JSON
       const cleanRows = rows.map(r => {
