@@ -114,7 +114,7 @@ export default function SchemaDesigner({
           </div>
         ) : (
           <div className="flex flex-col gap-3.5">
-            {table.columns.map((col, index) => {
+            {table.columns.map((col) => {
               const showSettings = activeSettingsColId === col.id;
               const isFK = !!col.config.foreignKeyTable;
 
@@ -138,12 +138,8 @@ export default function SchemaDesigner({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3 p-4">
-                    {/* Position handle & Name input */}
+                    {/* Name input */}
                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <div className="text-[11px] font-mono font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200/60 shrink-0">
-                        #{index + 1}
-                      </div>
-
                       <div className="flex-1 min-w-0">
                         <input
                           type="text"
