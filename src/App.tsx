@@ -7,15 +7,19 @@ import S3Panel from './components/S3Panel';
 import ReferencesPanel from './components/ReferencesPanel';
 import DataPreviewer from './components/DataPreviewer';
 import HintsModal from './components/HintsModal';
+import { cascadeRowCountClamp } from './utils/rowCountConstraints';
 import { Shield, Sparkles, AlertCircle, HardDrive, Cpu, Terminal, ArrowRight, Activity, Link2, BookOpen, Lightbulb } from 'lucide-react';
 
 // Back-compat: older cached layouts (pre-Sets) stored a flat `tables` array instead of `sets`.
+// Also re-enforces the FK row-count ceiling on every layout entering the app
+// (server fetch, localStorage cache, import), not just on in-app edits --
+// otherwise a layout authored before the constraint existed would silently
+// keep an invalid ratio until the user happened to touch it.
 function normalizeLayout(layout: any): SavedLayout {
-  if (layout && Array.isArray(layout.sets)) return layout;
-  return {
-    ...layout,
-    sets: [{ id: 'set-legacy', name: 'Default Set', tables: layout?.tables || [] }],
-  };
+  const withSets: SavedLayout = Array.isArray(layout?.sets)
+    ? layout
+    : { ...layout, sets: [{ id: 'set-legacy', name: 'Default Set', tables: layout?.tables || [] }] };
+  return { ...withSets, sets: withSets.sets.map((s) => ({ ...s, tables: cascadeRowCountClamp(s.tables) })) };
 }
 
 export default function App() {
@@ -30,8 +34,13 @@ export default function App() {
   // The active Set's tables, derived from `sets` + `activeSetId` (Sets are the FK/generation scope)
   const tables = sets.find((s) => s.id === activeSetId)?.tables ?? [];
 
+  // Every mutation of the active Set's tables re-enforces the FK row-count
+  // ceiling (a child can't have more rows than the smallest referenced parent)
+  // in one place, so no individual handler needs to remember to clamp.
   const updateActiveSetTables = (updater: (current: TableDefinition[]) => TableDefinition[]) => {
-    setSets((prev) => prev.map((s) => (s.id === activeSetId ? { ...s, tables: updater(s.tables) } : s)));
+    setSets((prev) =>
+      prev.map((s) => (s.id === activeSetId ? { ...s, tables: cascadeRowCountClamp(updater(s.tables)) } : s))
+    );
   };
 
   // Scaling and formats config
