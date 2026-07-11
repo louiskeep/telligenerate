@@ -19,7 +19,7 @@ function seedLayout(): SavedLayout[] {
             {
               id: 't-patients',
               name: 'Patients',
-              rowCount: 6,
+              rowCount: 20,
               columns: [
                 { id: 'p1', name: 'patient_id', type: 'sequence', generator: 'system.sequence', config: {} },
                 { id: 'p2', name: 'region', type: 'reference', generator: 'system.reference', config: { customVocabularyId: 'vocab-1' } },
@@ -73,7 +73,7 @@ describe('GET /api/mock/all/:setId', () => {
   it('scales all tables by multiplier while preserving referential integrity', async () => {
     const app = createApp(seedLayout());
     const res = await request(app).get('/api/mock/all/test-set?multiplier=2').expect(200);
-    expect(res.body.tables.Patients.length).toBe(12);
+    expect(res.body.tables.Patients.length).toBe(40);
     expect(res.body.tables.Encounters.length).toBe(30);
   });
 
@@ -107,5 +107,53 @@ describe('GET /api/mock/:tableName (single table, unchanged contract)', () => {
     const app = createApp(seedLayout());
     const res = await request(app).get('/api/mock/NoSuchTable').expect(404);
     expect(res.body.availableTables).toEqual(expect.arrayContaining(['Patients', 'Encounters']));
+  });
+});
+
+describe('POST /api/layouts row-count clamping', () => {
+  it('clamps a child table rowCount down to its parent on save, even if the client sent an invalid ratio', async () => {
+    const app = createApp(seedLayout());
+    const badLayout = {
+      id: 'bad-layout',
+      name: 'Bad Layout',
+      description: '',
+      sets: [
+        {
+          id: 'bad-set',
+          name: 'Bad Set',
+          tables: [
+            {
+              id: 't-patients',
+              name: 'Patients',
+              rowCount: 5,
+              columns: [{ id: 'p1', name: 'patient_id', type: 'sequence', generator: 'system.sequence', config: {} }],
+            },
+            {
+              id: 't-encounters',
+              name: 'Encounters',
+              rowCount: 999,
+              columns: [
+                { id: 'e1', name: 'encounter_id', type: 'sequence', generator: 'system.sequence', config: {} },
+                {
+                  id: 'e2',
+                  name: 'patient_id',
+                  type: 'faker',
+                  generator: 'system.constant',
+                  config: { foreignKeyTable: 'Patients', foreignKeyColumn: 'patient_id' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const saveRes = await request(app).post('/api/layouts').send(badLayout).expect(200);
+    const savedEncounters = saveRes.body.layout.sets[0].tables.find((t: any) => t.name === 'Encounters');
+    expect(savedEncounters.rowCount).toBe(5);
+
+    const getRes = await request(app).get('/api/layouts').expect(200);
+    const persisted = getRes.body.find((l: any) => l.id === 'bad-layout');
+    expect(persisted.sets[0].tables.find((t: any) => t.name === 'Encounters').rowCount).toBe(5);
   });
 });

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Database, FileCode, Plus, Trash2, Upload, FileUp, Save, Sparkles, Check, Server, ChevronsLeft, ChevronsRight, ChevronDown, FilePlus } from 'lucide-react';
 import { TableDefinition, SavedLayout, TableSet } from '../types';
+import { getRowCountCeiling } from '../utils/rowCountConstraints';
 
 interface TemplateSidebarProps {
   tables: TableDefinition[];
@@ -407,6 +408,7 @@ export default function TemplateSidebar({
               .map(c => c.config.foreignKeyTable);
             const isEditingName = editingCell?.id === table.id && editingCell.field === 'name';
             const isEditingRows = editingCell?.id === table.id && editingCell.field === 'rows';
+            const rowCountCeiling = getRowCountCeiling(tables, table);
 
             return (
               <div
@@ -452,21 +454,30 @@ export default function TemplateSidebar({
                     autoFocus
                     type="number"
                     min="1"
-                    max="5000"
+                    max={rowCountCeiling ? rowCountCeiling.maxRowCount : 5000}
                     value={draftValue}
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => setDraftValue(e.target.value)}
                     onBlur={commitEdit}
                     onKeyDown={handleEditKeyDown}
+                    title={
+                      rowCountCeiling
+                        ? `Capped at ${rowCountCeiling.maxRowCount} (references ${rowCountCeiling.limitingParentTable})`
+                        : undefined
+                    }
                     className="w-16 shrink-0 bg-slate-900 border border-blue-500/50 text-[10px] text-slate-100 px-1.5 py-0.5 rounded focus:outline-none font-mono"
                   />
                 ) : (
                   <span
                     onDoubleClick={(e) => startEdit(table, 'rows', e)}
                     className="shrink-0 text-[9px] font-mono text-slate-400 cursor-text"
-                    title="Double-click to edit row count"
+                    title={
+                      rowCountCeiling
+                        ? `Double-click to edit row count (max ${rowCountCeiling.maxRowCount}, limited by ${rowCountCeiling.limitingParentTable})`
+                        : 'Double-click to edit row count'
+                    }
                   >
-                    {table.rowCount} rows
+                    {table.rowCount} rows{rowCountCeiling ? ` / ${rowCountCeiling.maxRowCount}` : ''}
                   </span>
                 )}
 

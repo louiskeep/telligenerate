@@ -4,7 +4,8 @@ import { createServer as createViteServer } from 'vite';
 import { generateDataset, formatTableOutput } from './src/utils/dataGeneratorEngine';
 import { HEALTHCARE_TEMPLATES } from './src/utils/healthcareTemplates';
 import { findTableInLayouts, findSetInLayouts, listAllTableNames, listAllSetSummaries } from './src/utils/layoutLookup';
-import { TableDefinition, OutputFormat, S3Config, CustomVocabulary, SavedLayout } from './src/types';
+import { cascadeRowCountClamp } from './src/utils/rowCountConstraints';
+import { TableDefinition, OutputFormat, S3Config, CustomVocabulary, SavedLayout, TableSet } from './src/types';
 
 function cleanRows(rows: Record<string, any>[]): Record<string, any>[] {
   return rows.map((r) => {
@@ -20,7 +21,13 @@ function cleanRows(rows: Record<string, any>[]): Record<string, any>[] {
 // middleware and no listen() call, so it can be exercised directly in tests.
 export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Express {
   const app = express();
-  let activeLayouts: SavedLayout[] = [...seedLayouts];
+  // Re-enforce the FK row-count ceiling at seed time too, so a layout
+  // authored before the constraint existed doesn't sit in an invalid state
+  // until someone happens to edit it.
+  let activeLayouts: SavedLayout[] = seedLayouts.map((l) => ({
+    ...l,
+    sets: l.sets.map((s) => ({ ...s, tables: cascadeRowCountClamp(s.tables) })),
+  }));
 
   app.use(express.json({ limit: '50mb' }));
 
@@ -42,12 +49,17 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
       return;
     }
 
+    // Defense in depth: re-enforce the FK row-count ceiling server-side too,
+    // in case a client ever saves a layout without going through the UI's
+    // clamping (e.g. a direct API call).
+    const clampedSets: TableSet[] = (sets as TableSet[]).map((s) => ({ ...s, tables: cascadeRowCountClamp(s.tables) }));
+
     const existingIdx = activeLayouts.findIndex((l) => l.id === id);
     const newLayout: SavedLayout = {
       id,
       name,
       description: description || '',
-      sets,
+      sets: clampedSets,
       customVocabularies: customVocabularies || [],
       createdAt: new Date().toISOString(),
       isPrebuilt: false,
