@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Settings2, Search, Code, Link2, ShieldAlert } from 'lucide-react';
+import { Plus, Trash2, Settings2, Search, Code, Link2, ShieldAlert, HelpCircle } from 'lucide-react';
 import { TableDefinition, ColumnDefinition, CustomVocabulary } from '../types';
 import { GENERATORS } from '../utils/fakerGenerators';
+import HintsModal from './HintsModal';
 
 interface SchemaDesignerProps {
   table: TableDefinition;
@@ -18,6 +19,7 @@ export default function SchemaDesigner({
 }: SchemaDesignerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSettingsColId, setActiveSettingsColId] = useState<string | null>(null);
+  const [showSqlReference, setShowSqlReference] = useState(false);
 
   // Filter other tables for foreign key selections (excluding current table)
   const otherTables = allTables.filter((t) => t.id !== table.id);
@@ -198,6 +200,14 @@ export default function SchemaDesigner({
                             className="w-full bg-transparent text-xs font-mono text-blue-700 placeholder-slate-400 focus:outline-none"
                             placeholder="CONCAT('MEM-', last_name)"
                           />
+                          <button
+                            type="button"
+                            onClick={() => setShowSqlReference(true)}
+                            className="p-0.5 text-slate-400 hover:text-blue-600 rounded-full transition-colors shrink-0"
+                            title="SQL expression quick reference"
+                          >
+                            <HelpCircle className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       )}
 
@@ -470,6 +480,8 @@ export default function SchemaDesigner({
           </div>
         )}
       </div>
+
+      <HintsModal open={showSqlReference} onClose={() => setShowSqlReference(false)} />
     </div>
   );
 }

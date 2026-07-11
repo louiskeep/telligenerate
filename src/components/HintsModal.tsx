@@ -25,7 +25,7 @@ export default function HintsModal({ open, onClose }: HintsModalProps) {
         className="w-full max-w-xl mx-4 bg-white rounded-xl border border-slate-200 shadow-2xl"
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
-          <h3 className="text-sm font-bold text-slate-800">Hints & Quick Reference</h3>
+          <h3 className="text-sm font-bold text-slate-800">SQL Expression Reference</h3>
           <button
             onClick={onClose}
             className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
