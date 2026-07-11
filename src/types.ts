@@ -22,6 +22,12 @@ export interface ColumnDefinition {
     paddingAlign?: 'left' | 'right'; // For fixed-width output
     foreignKeyTable?: string; // Table to reference
     foreignKeyColumn?: string; // Column in the table to reference
+    relationshipGroup?: string; // Optional: link 2+ FK columns targeting the same
+    // parent table so they resolve to ONE consistent parent row per generated
+    // record (e.g. patient_id + patient_last_name both describing "this
+    // patient"). Columns pointing at the same table WITHOUT a shared group
+    // are treated as independent relationships (e.g. primary_provider_id vs
+    // referring_provider_id) and are NOT forced to match.
     customVocabularyId?: string; // ID of the user-declared custom reference vocabulary
   };
 }
