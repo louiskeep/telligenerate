@@ -6,9 +6,8 @@ import SchemaDesigner from './components/SchemaDesigner';
 import S3Panel from './components/S3Panel';
 import ReferencesPanel from './components/ReferencesPanel';
 import DataPreviewer from './components/DataPreviewer';
-import HintsModal from './components/HintsModal';
 import { cascadeRowCountClamp } from './utils/rowCountConstraints';
-import { Shield, Sparkles, AlertCircle, HardDrive, Cpu, Terminal, ArrowRight, Activity, Link2, BookOpen, Lightbulb } from 'lucide-react';
+import { Shield, Sparkles, AlertCircle, HardDrive, Cpu, Terminal, ArrowRight, Activity, Link2, BookOpen } from 'lucide-react';
 
 // Back-compat: older cached layouts (pre-Sets) stored a flat `tables` array instead of `sets`.
 // Also re-enforces the FK row-count ceiling on every layout entering the app
@@ -67,7 +66,6 @@ export default function App() {
   } | null>(null);
 
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'designer' | 's3Pipeline' | 'references'>('designer');
-  const [showHints, setShowHints] = useState(false);
 
   // Resizable split between the workspace panel (left) and the live data preview (right)
   const MIN_PREVIEW_WIDTH = 340;
@@ -454,17 +452,6 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-900 font-sans text-slate-800">
-
-      {/* Global Hints trigger, docked top-center of the viewport */}
-      <button
-        onClick={() => setShowHints(true)}
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold uppercase tracking-wider rounded-full border border-slate-600 shadow-lg transition-colors"
-        title="Show hints & quick reference"
-      >
-        <Lightbulb className="h-3.5 w-3.5 text-amber-400" />
-        Hints
-      </button>
-      <HintsModal open={showHints} onClose={() => setShowHints(false)} />
 
       {/* 1. Primary Left Sidebar */}
       <TemplateSidebar
