@@ -118,6 +118,16 @@ export default function SchemaDesigner({
               const showSettings = activeSettingsColId === col.id;
               const isFK = !!col.config.foreignKeyTable;
 
+              // Faker sub-select derived state (used by both the Strategy
+              // selector and the generator config column below).
+              const fakerMode = fakerModeOverride[col.id] ?? (isCuratedGeneratorKey(col.generator) ? 'curated' : 'full');
+              const currentCatalogEntry = fakerCatalog.find((e) => e.key === col.generator);
+              const selectedFakerModule = fakerModuleOverride[col.id] ?? currentCatalogEntry?.module ?? fakerModules[0];
+              const methodsInFakerModule = fakerCatalog.filter((e) => e.module === selectedFakerModule);
+              const selectedFakerMethodKey = methodsInFakerModule.some((e) => e.key === col.generator)
+                ? col.generator
+                : methodsInFakerModule[0]?.key || '';
+
               return (
                 <div
                   key={col.id}
@@ -150,19 +160,35 @@ export default function SchemaDesigner({
                       </div>
                     </div>
 
-                    {/* Generator Type Selector */}
+                    {/* Generator Type / Strategy Selector */}
                     <div className="w-44 shrink-0">
                       <select
-                        value={col.type}
-                        onChange={(e) =>
-                          handleUpdateColumn(col.id, {
-                            type: e.target.value as any,
-                            generator: e.target.value === 'faker' ? 'person.firstName' : 'system.' + e.target.value,
-                          })
-                        }
+                        value={col.type === 'faker' ? (fakerMode === 'curated' ? 'faker-curated' : 'faker-full') : col.type}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === 'faker-curated' || val === 'faker-full') {
+                            const mode = val === 'faker-curated' ? 'curated' : 'full';
+                            setFakerModeOverride((prev) => ({ ...prev, [col.id]: mode }));
+                            const defaultGenerator =
+                              mode === 'curated'
+                                ? isCuratedGeneratorKey(col.generator)
+                                  ? col.generator
+                                  : GENERATORS[0].key
+                                : currentCatalogEntry
+                                  ? col.generator
+                                  : fakerCatalog[0].key;
+                            handleUpdateColumn(col.id, { type: 'faker', generator: defaultGenerator });
+                          } else {
+                            handleUpdateColumn(col.id, {
+                              type: val as any,
+                              generator: 'system.' + val,
+                            });
+                          }
+                        }}
                         className="w-full text-xs bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 font-semibold"
                       >
-                        <option value="faker">Faker Generator</option>
+                        <option value="faker-curated">Healthcare Presets</option>
+                        <option value="faker-full">Full Faker Library</option>
                         <option value="sql">SQL Composite Formula</option>
                         <option value="sequence">Auto-Sequence #</option>
                         <option value="constant">Constant Value</option>
@@ -172,91 +198,58 @@ export default function SchemaDesigner({
 
                     {/* Dynamic Generator Configurations based on Type */}
                     <div className="w-80 shrink-0 min-w-0">
-                      {col.type === 'faker' && !isFK && (() => {
-                        const fakerMode = fakerModeOverride[col.id] ?? (isCuratedGeneratorKey(col.generator) ? 'curated' : 'full');
-                        const currentCatalogEntry = fakerCatalog.find((e) => e.key === col.generator);
-                        const selectedModule = fakerModuleOverride[col.id] ?? currentCatalogEntry?.module ?? fakerModules[0];
-                        const methodsInModule = fakerCatalog.filter((e) => e.module === selectedModule);
-                        const selectedMethodKey = methodsInModule.some((e) => e.key === col.generator)
-                          ? col.generator
-                          : methodsInModule[0]?.key || '';
+                      {col.type === 'faker' && !isFK && fakerMode === 'curated' && (
+                        <select
+                          value={col.generator}
+                          onChange={(e) => handleUpdateColumn(col.id, { generator: e.target.value })}
+                          className="w-full text-xs bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 truncate font-mono"
+                        >
+                          {/* Grouping Generators by Category */}
+                          {['Patient', 'Provider', 'Clinical', 'Financial', 'System'].map((cat) => (
+                            <optgroup label={`${cat} Fields`} key={cat}>
+                              {GENERATORS.filter((g) => g.category === cat).map((g) => (
+                                <option value={g.key} key={g.key}>
+                                  {g.label} ({g.key})
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      )}
 
-                        return (
-                          <div className="flex flex-col gap-1">
-                            <div className="flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-[9px] font-bold uppercase tracking-wide">
-                              <button
-                                type="button"
-                                onClick={() => setFakerModeOverride((prev) => ({ ...prev, [col.id]: 'curated' }))}
-                                className={`flex-1 py-1 rounded-md transition-colors ${
-                                  fakerMode === 'curated' ? 'bg-white shadow text-slate-700' : 'text-slate-400 hover:text-slate-600'
-                                }`}
-                              >
-                                Healthcare Presets
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setFakerModeOverride((prev) => ({ ...prev, [col.id]: 'full' }))}
-                                className={`flex-1 py-1 rounded-md transition-colors ${
-                                  fakerMode === 'full' ? 'bg-white shadow text-slate-700' : 'text-slate-400 hover:text-slate-600'
-                                }`}
-                              >
-                                Full Faker Library
-                              </button>
-                            </div>
-
-                            {fakerMode === 'curated' ? (
-                              <select
-                                value={col.generator}
-                                onChange={(e) => handleUpdateColumn(col.id, { generator: e.target.value })}
-                                className="w-full text-xs bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 truncate font-mono"
-                              >
-                                {/* Grouping Generators by Category */}
-                                {['Patient', 'Provider', 'Clinical', 'Financial', 'System'].map((cat) => (
-                                  <optgroup label={`${cat} Fields`} key={cat}>
-                                    {GENERATORS.filter((g) => g.category === cat).map((g) => (
-                                      <option value={g.key} key={g.key}>
-                                        {g.label} ({g.key})
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                ))}
-                              </select>
-                            ) : (
-                              <div className="flex gap-1">
-                                <select
-                                  value={selectedModule}
-                                  onChange={(e) => {
-                                    const mod = e.target.value;
-                                    setFakerModuleOverride((prev) => ({ ...prev, [col.id]: mod }));
-                                    const firstMethodKey = fakerCatalog.find((en) => en.module === mod)?.key;
-                                    if (firstMethodKey) handleUpdateColumn(col.id, { generator: firstMethodKey });
-                                  }}
-                                  title="Faker module"
-                                  className="w-24 shrink-0 text-[11px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-1.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 font-mono"
-                                >
-                                  {fakerModules.map((m) => (
-                                    <option value={m} key={m}>
-                                      {m}
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  value={selectedMethodKey}
-                                  onChange={(e) => handleUpdateColumn(col.id, { generator: e.target.value })}
-                                  title="Faker method"
-                                  className="flex-1 min-w-0 text-[11px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-1.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 truncate font-mono"
-                                >
-                                  {methodsInModule.map((e) => (
-                                    <option value={e.key} key={e.key}>
-                                      {e.method}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
+                      {col.type === 'faker' && !isFK && fakerMode === 'full' && (
+                        <div className="flex gap-1">
+                          <select
+                            value={selectedFakerModule}
+                            onChange={(e) => {
+                              const mod = e.target.value;
+                              setFakerModuleOverride((prev) => ({ ...prev, [col.id]: mod }));
+                              const firstMethodKey = fakerCatalog.find((en) => en.module === mod)?.key;
+                              if (firstMethodKey) handleUpdateColumn(col.id, { generator: firstMethodKey });
+                            }}
+                            title="Faker module"
+                            className="w-24 shrink-0 text-[11px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-1.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 font-mono"
+                          >
+                            {fakerModules.map((m) => (
+                              <option value={m} key={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={selectedFakerMethodKey}
+                            onChange={(e) => handleUpdateColumn(col.id, { generator: e.target.value })}
+                            title="Faker method"
+                            className="flex-1 min-w-0 text-[11px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-1.5 py-1.5 focus:outline-none focus:border-blue-500 text-slate-700 truncate font-mono"
+                          >
+                            {methodsInFakerModule.map((e) => (
+                              <option value={e.key} key={e.key}>
+                                {e.method}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
 
                       {col.type === 'faker' && isFK && (
                         <div className="flex items-center gap-1.5 text-xs text-sky-600 bg-sky-50 px-2.5 py-1.5 rounded-lg border border-sky-100 font-semibold font-mono">
