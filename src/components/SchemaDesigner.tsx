@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Settings2, Search, Code, Link2, ShieldAlert, HelpCircle } from 'lucide-react';
+import { Plus, Trash2, Settings2, Search, Code, Link2, ShieldAlert, HelpCircle, GripVertical } from 'lucide-react';
 import { TableDefinition, ColumnDefinition, CustomVocabulary } from '../types';
 import { GENERATORS } from '../utils/fakerGenerators';
 import { getFakerCatalog, listFakerModules } from '../utils/fakerCatalog';
+import { reorderColumns } from '../utils/columnReorder';
 import HintsModal from './HintsModal';
 
 interface SchemaDesignerProps {
@@ -21,6 +22,8 @@ export default function SchemaDesigner({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSettingsColId, setActiveSettingsColId] = useState<string | null>(null);
   const [showSqlReference, setShowSqlReference] = useState(false);
+  const [draggedColumnId, setDraggedColumnId] = useState<string | null>(null);
+  const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
 
   // Faker sub-select: per-column choice between the curated healthcare
   // presets and the full faker.js library, plus which module is browsed
@@ -70,6 +73,38 @@ export default function SchemaDesigner({
   const handleDeleteColumn = (colId: string) => {
     const updated = table.columns.filter((col) => col.id !== colId);
     onUpdateColumns(updated);
+  };
+
+  const handleColumnDragStart = (e: React.DragEvent, colId: string) => {
+    setDraggedColumnId(colId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', colId);
+  };
+
+  const handleColumnDragOver = (e: React.DragEvent, colId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (draggedColumnId && draggedColumnId !== colId) {
+      setDragOverColumnId(colId);
+    }
+  };
+
+  const handleColumnDrop = (e: React.DragEvent, targetColId: string) => {
+    e.preventDefault();
+    // Read the source id from dataTransfer rather than the draggedColumnId
+    // state var -- state updates from dragstart may not have flushed/
+    // re-rendered by the time dragover/drop fire, but dataTransfer is set
+    // synchronously on the native event and is always current.
+    const sourceId = e.dataTransfer.getData('text/plain') || draggedColumnId;
+    setDraggedColumnId(null);
+    setDragOverColumnId(null);
+    if (!sourceId) return;
+    onUpdateColumns(reorderColumns(table.columns, sourceId, targetColId));
+  };
+
+  const handleColumnDragEnd = () => {
+    setDraggedColumnId(null);
+    setDragOverColumnId(null);
   };
 
   const filteredGenerators = GENERATORS.filter((g) =>
@@ -128,18 +163,35 @@ export default function SchemaDesigner({
                 ? col.generator
                 : methodsInFakerModule[0]?.key || '';
 
+              const isDragging = draggedColumnId === col.id;
+              const isDragTarget = dragOverColumnId === col.id && draggedColumnId !== col.id;
+
               return (
                 <div
                   key={col.id}
-                  className={`flex flex-col border rounded-xl transition-all ${
-                    showSettings
-                      ? 'border-blue-500/40 bg-blue-50/10 shadow-sm shadow-slate-100'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  onDragOver={(e) => handleColumnDragOver(e, col.id)}
+                  onDrop={(e) => handleColumnDrop(e, col.id)}
+                  className={`flex flex-col border rounded-xl transition-all ${isDragging ? 'opacity-40' : ''} ${
+                    isDragTarget
+                      ? 'border-blue-400 ring-2 ring-blue-200'
+                      : showSettings
+                        ? 'border-blue-500/40 bg-blue-50/10 shadow-sm shadow-slate-100'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3 p-4">
-                    {/* Name input */}
+                    {/* Drag handle & Name input */}
                     <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div
+                        draggable
+                        onDragStart={(e) => handleColumnDragStart(e, col.id)}
+                        onDragEnd={handleColumnDragEnd}
+                        className="text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing shrink-0"
+                        title="Drag to reorder"
+                      >
+                        <GripVertical size={14} />
+                      </div>
+
                       <div className="flex-1 min-w-0">
                         <input
                           type="text"
