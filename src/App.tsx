@@ -578,6 +578,7 @@ export default function App() {
             <DataPreviewer
               table={activeTable}
               allTables={tables}
+              activeSetId={activeSetId}
               rowCountMultiplier={rowCountMultiplier}
               outputFormat={outputFormat}
               onUpdateFormat={setOutputFormat}

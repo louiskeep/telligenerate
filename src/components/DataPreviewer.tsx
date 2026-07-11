@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 interface DataPreviewerProps {
   table: TableDefinition;
   allTables: TableDefinition[];
+  activeSetId: string;
   rowCountMultiplier: number;
   outputFormat: OutputFormat;
   onUpdateFormat: (format: OutputFormat) => void;
@@ -17,6 +18,7 @@ interface DataPreviewerProps {
 export default function DataPreviewer({
   table,
   allTables,
+  activeSetId,
   rowCountMultiplier,
   outputFormat,
   onUpdateFormat,
@@ -29,6 +31,7 @@ export default function DataPreviewer({
   const [formulaTest, setFormulaTest] = useState("CONCAT('MEM-', UPPER(SUBSTR(last_name, 1, 3)), '-', SEQUENCE())");
   const [formulaResult, setFormulaResult] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedAllUrl, setCopiedAllUrl] = useState(false);
 
   // Generate dataset for preview (normally generates 10 rows for ultra-fast designer responsiveness)
   const handleRegeneratePreview = () => {
@@ -115,11 +118,18 @@ export default function DataPreviewer({
   };
 
   const mockApiUrl = `${window.location.origin}/api/mock/${table.name}?count=15&format=${outputFormat}`;
+  const mockApiAllUrl = `${window.location.origin}/api/mock/all/${activeSetId}?format=${outputFormat}`;
 
   const handleCopyMockUrl = () => {
     navigator.clipboard.writeText(mockApiUrl);
     setCopiedUrl(true);
     setTimeout(() => setCopiedUrl(false), 1500);
+  };
+
+  const handleCopyMockAllUrl = () => {
+    navigator.clipboard.writeText(mockApiAllUrl);
+    setCopiedAllUrl(true);
+    setTimeout(() => setCopiedAllUrl(false), 1500);
   };
 
   return (
@@ -345,7 +355,7 @@ export default function DataPreviewer({
                 </div>
 
                 <div className="flex flex-col gap-2 p-4 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">LIVE API URL</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">LIVE API URL (single table: {table.name})</span>
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -358,6 +368,36 @@ export default function DataPreviewer({
                       className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider rounded flex items-center gap-1.5 shrink-0 transition-colors"
                     >
                       {copiedUrl ? <Check className="h-3.5 w-3.5 text-blue-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      Copy API Endpoint
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 p-4 bg-emerald-50/40 rounded-xl border border-emerald-200/60">
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5 text-emerald-600" />
+                    <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider font-mono">
+                      ALL TABLES API URL (whole Set, referentially consistent)
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    The single-table endpoint above runs its own isolated generation pass per call, so hitting it
+                    separately for related tables returns FK values that won't match any real row from the other
+                    response. This endpoint generates every table in the current Set from one pass and returns them
+                    together, so every FK column resolves against a parent row present in the same response.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={mockApiAllUrl}
+                      className="flex-1 bg-white border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-mono text-emerald-700 select-all"
+                    />
+                    <button
+                      onClick={handleCopyMockAllUrl}
+                      className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold uppercase tracking-wider rounded flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      {copiedAllUrl ? <Check className="h-3.5 w-3.5 text-emerald-200" /> : <Copy className="h-3.5 w-3.5" />}
                       Copy API Endpoint
                     </button>
                   </div>
@@ -382,16 +422,32 @@ export default function DataPreviewer({
                       <p className="p-3 text-[11px] text-slate-500 bg-white leading-normal">
                         Defines the stream formatting payload returned by the endpoint (JSON, CSV, delimited pipe, or fixed-width columns). Default is json.
                       </p>
+
+                      <div className="bg-emerald-50/60 px-3 py-1.5 border-t border-b border-slate-150 flex items-center justify-between font-mono font-medium">
+                        <span className="text-emerald-700 font-bold">multiplier</span>
+                        <span className="text-slate-400">number (all-tables endpoint only)</span>
+                      </div>
+                      <p className="p-3 text-[11px] text-slate-500 bg-white leading-normal">
+                        Scales every table's configured row count by the same factor. The all-tables endpoint doesn't
+                        accept <code className="font-mono text-slate-600">count</code> -- a hard per-table override would
+                        break the parent/child row-count ratio the referential integrity guarantee depends on. Default is 1.
+                      </p>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-2">
-                    <span className="text-xs font-bold text-slate-700 font-mono">Example Curl Query</span>
-                    <div className="bg-slate-950 text-slate-300 p-4 rounded-xl font-mono text-xs leading-relaxed relative overflow-hidden flex-1 flex items-center">
+                    <span className="text-xs font-bold text-slate-700 font-mono">Example Curl Queries</span>
+                    <div className="bg-slate-950 text-slate-300 p-4 rounded-xl font-mono text-xs leading-relaxed relative overflow-hidden flex-1 flex flex-col justify-center gap-3">
                       <div className="w-full">
                         <span className="text-slate-500"># Fetch 25 patients in CSV format</span>
                         <div className="text-sky-450 mt-1.5 break-all">
                           curl "{mockApiUrl.split('?')[0]}?count=25&format=csv"
+                        </div>
+                      </div>
+                      <div className="w-full">
+                        <span className="text-slate-500"># Fetch the whole Set at 2x scale, referentially consistent</span>
+                        <div className="text-emerald-400 mt-1.5 break-all">
+                          curl "{mockApiAllUrl.split('?')[0]}?multiplier=2&format=json"
                         </div>
                       </div>
                     </div>

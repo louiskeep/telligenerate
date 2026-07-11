@@ -295,7 +295,14 @@ export default function SchemaDesigner({
                         </div>
                       )}
 
-                      {col.type === 'reference' && (
+                      {col.type === 'reference' && isFK && (
+                        <div className="flex items-center gap-1.5 text-xs text-sky-600 bg-sky-50 px-2.5 py-1.5 rounded-lg border border-sky-100 font-semibold font-mono">
+                          <Link2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>FK: {col.config.foreignKeyTable}.{col.config.foreignKeyColumn}</span>
+                        </div>
+                      )}
+
+                      {col.type === 'reference' && !isFK && (
                         <select
                           value={col.config.customVocabularyId || ''}
                           onChange={(e) => handleUpdateColumn(col.id, { config: { customVocabularyId: e.target.value } })}
