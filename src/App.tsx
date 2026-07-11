@@ -45,6 +45,7 @@ export default function App() {
   // Scaling and formats config
   const [rowCountMultiplier, setRowCountMultiplier] = useState<number>(1);
   const [outputFormat, setOutputFormat] = useState<OutputFormat>('csv');
+  const [includeHeader, setIncludeHeader] = useState<boolean>(true);
 
   // S3 Target Pipeline Config
   const [s3Upload, setS3Upload] = useState<boolean>(false);
@@ -372,6 +373,7 @@ export default function App() {
         body: JSON.stringify({
           tables,
           format: outputFormat,
+          includeHeader,
           s3Upload: true,
           s3Config,
         }),
@@ -582,6 +584,8 @@ export default function App() {
               rowCountMultiplier={rowCountMultiplier}
               outputFormat={outputFormat}
               onUpdateFormat={setOutputFormat}
+              includeHeader={includeHeader}
+              onUpdateIncludeHeader={setIncludeHeader}
               customVocabularies={customVocabularies}
             />
           </div>

@@ -93,9 +93,10 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
 
   // 5. Generate and optionally Upload to S3 (Simulated / Real snippet execution)
   app.post('/api/generate', (req, res) => {
-    const { tables, format, s3Upload, s3Config, customVocabularies } = req.body as {
+    const { tables, format, includeHeader, s3Upload, s3Config, customVocabularies } = req.body as {
       tables: TableDefinition[];
       format: OutputFormat;
+      includeHeader?: boolean;
       s3Upload: boolean;
       s3Config?: S3Config;
       customVocabularies?: CustomVocabulary[];
@@ -112,7 +113,7 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
 
       for (const table of tables) {
         const rows = dataset[table.name] || [];
-        const fileContent = formatTableOutput(table.name, rows, table.columns, format);
+        const fileContent = formatTableOutput(table.name, rows, table.columns, format, includeHeader ?? true);
         formattedFiles[table.name] = fileContent;
       }
 
@@ -186,6 +187,7 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
     const { tableName } = req.params;
     const countParam = req.query.count ? parseInt(req.query.count as string, 10) : 10;
     const formatParam = (req.query.format as OutputFormat) || 'json';
+    const includeHeaderParam = req.query.includeHeader !== 'false';
 
     const found = findTableInLayouts(activeLayouts, tableName);
     if (!found) {
@@ -206,7 +208,7 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
       const fullDataset = generateDataset(tablesToGenerate, 1, layout.customVocabularies || []);
       const generatedRows = fullDataset[tableDef.name] || [];
 
-      const formatted = formatTableOutput(tableDef.name, generatedRows, tableDef.columns, formatParam);
+      const formatted = formatTableOutput(tableDef.name, generatedRows, tableDef.columns, formatParam, includeHeaderParam);
 
       if (formatParam === 'json') {
         res.setHeader('Content-Type', 'application/json');
@@ -232,6 +234,7 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
     const { setId } = req.params;
     const formatParam = (req.query.format as OutputFormat) || 'json';
     const multiplierParam = req.query.multiplier ? parseFloat(req.query.multiplier as string) : 1;
+    const includeHeaderParam = req.query.includeHeader !== 'false';
 
     const found = findSetInLayouts(activeLayouts, setId);
     if (!found) {
@@ -255,7 +258,7 @@ export function createApp(seedLayouts: SavedLayout[] = HEALTHCARE_TEMPLATES): Ex
 
       for (const table of set.tables) {
         const rows = fullDataset[table.name] || [];
-        tables[table.name] = formatParam === 'json' ? cleanRows(rows) : formatTableOutput(table.name, rows, table.columns, formatParam);
+        tables[table.name] = formatParam === 'json' ? cleanRows(rows) : formatTableOutput(table.name, rows, table.columns, formatParam, includeHeaderParam);
       }
 
       res.json({
